@@ -10,7 +10,7 @@
     <AssemblyName>SecFolder</AssemblyName>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
-    <Version>1.0.6</Version>
+    <Version>1.0.8</Version>
     <Product>보안 폴더</Product>
     <Description>지정한 폴더의 파일을 DPAPI로 자동 암호화하는 트레이 프로그램</Description>
     <Copyright>Copyright © 2026</Copyright>

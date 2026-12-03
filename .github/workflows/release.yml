@@ -1,0 +1,111 @@
+# 릴리스 빌드: 단일 파일 exe 를 게시해 ZIP 과 MSIX 를 만들고 GitHub Release 에 올린다.
+#
+# 실행 방법
+#   - 태그 푸시:   git tag v1.0.6 && git push origin v1.0.6
+#   - 수동 실행:   Actions 탭 > Release > Run workflow (버전 입력, 태그 v<버전> 이 만들어짐)
+#
+# MSIX 서명 인증서 (선택)
+#   - 저장소 Secrets 에 MSIX_CERTIFICATE (PFX 를 Base64 로 인코딩한 값) 와
+#     MSIX_CERTIFICATE_PASSWORD 를 넣으면 그 인증서로 서명한다.
+#   - 없으면 실행할 때마다 자체 서명 인증서(CN=SecFolder)를 만들어 서명하고,
+#     설치 전에 신뢰해야 하는 .cer 파일을 릴리스에 함께 올린다.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '릴리스 버전 (X.Y.Z, 예: 1.0.6)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      INPUT_VERSION: ${{ inputs.version }}
+      MSIX_CERTIFICATE: ${{ secrets.MSIX_CERTIFICATE }}
+      MSIX_CERTIFICATE_PASSWORD: ${{ secrets.MSIX_CERTIFICATE_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_VERSION } else { $env:GITHUB_REF_NAME }
+          $v = $v.Trim().TrimStart('v')
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "버전 형식은 X.Y.Z 이어야 합니다: '$v'" }
+          "version=$v"  >> $env:GITHUB_OUTPUT
+          "msix=$v.0"   >> $env:GITHUB_OUTPUT
+          "tag=v$v"     >> $env:GITHUB_OUTPUT
+
+      - name: Publish single-file exe
+        shell: pwsh
+        run: |
+          dotnet publish SecFolder/SecFolder.csproj -c Release `
+            -p:Version=${{ steps.ver.outputs.version }} -o out/publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Create ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out/publish/SecFolder.exe `
+            -DestinationPath "out/SecFolder-${{ steps.ver.outputs.version }}-win-x64.zip"
+
+      - name: Prepare signing certificate
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'msix-sign.pfx'
+          if ($env:MSIX_CERTIFICATE) {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:MSIX_CERTIFICATE))
+            $pass = $env:MSIX_CERTIFICATE_PASSWORD
+          } else {
+            Write-Host '::warning::MSIX_CERTIFICATE 가 없어 자체 서명 인증서로 서명합니다. 설치 전 .cer 를 신뢰해야 합니다.'
+            $pass = [guid]::NewGuid().ToString('N')
+            $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=SecFolder' `
+              -KeyUsage DigitalSignature -FriendlyName 'SecFolder MSIX signing' `
+              -CertStoreLocation 'Cert:\CurrentUser\My' `
+              -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+            Export-PfxCertificate -Cert $cert -FilePath $pfx `
+              -Password (ConvertTo-SecureString $pass -AsPlainText -Force) | Out-Null
+            Export-Certificate -Cert $cert -FilePath "out/SecFolder-${{ steps.ver.outputs.version }}.cer" | Out-Null
+          }
+          Write-Host "::add-mask::$pass"
+          "SIGN_PFX=$pfx"       >> $env:GITHUB_ENV
+          "SIGN_PASSWORD=$pass" >> $env:GITHUB_ENV
+
+      - name: Create MSIX
+        shell: pwsh
+        run: |
+          $timestamp = if ($env:MSIX_CERTIFICATE) { 'http://timestamp.digicert.com' } else { '' }
+          ./tools/build-msix.ps1 -PublishDir out/publish `
+            -Version ${{ steps.ver.outputs.msix }} `
+            -OutFile "out/SecFolder-${{ steps.ver.outputs.version }}-x64.msix" `
+            -PfxPath $env:SIGN_PFX -PfxPassword $env:SIGN_PASSWORD `
+            -TimestampUrl $timestamp
+
+      - name: Remove signing key
+        if: always()
+        shell: pwsh
+        run: Remove-Item (Join-Path $env:RUNNER_TEMP 'msix-sign.pfx') -ErrorAction SilentlyContinue
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem out -File | Where-Object Extension -in '.zip', '.msix', '.cer' | ForEach-Object FullName)
+          gh release create ${{ steps.ver.outputs.tag }} @files `
+            --title "SecFolder ${{ steps.ver.outputs.version }}" `
+            --target $env:GITHUB_SHA --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

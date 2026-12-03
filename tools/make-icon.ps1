@@ -1,6 +1,10 @@
 # 폴더 + 자물쇠 아이콘(app.ico)을 여러 크기로 그려 만든다.
-# 사용: pwsh -File tools\make-icon.ps1   →  SecFolder\app.ico 생성
-param([string]$Out = (Join-Path $PSScriptRoot '..\SecFolder\app.ico'))
+# MSIX 패키지용 로고 PNG(packaging\Assets)도 같은 그림으로 만든다.
+# 사용: pwsh -File tools\make-icon.ps1
+param(
+    [string]$Out = (Join-Path $PSScriptRoot '..\SecFolder\app.ico'),
+    [string]$AssetsDir = (Join-Path $PSScriptRoot '..\packaging\Assets')
+)
 
 Add-Type -AssemblyName System.Drawing
 $sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
@@ -86,3 +90,11 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 foreach ($data in $images) { $w.Write($data) }
 $w.Dispose()
 "Created $Out"
+
+# MSIX 로고 (AppxManifest.xml 에서 참조)
+New-Item -ItemType Directory -Force $AssetsDir | Out-Null
+$assets = @{ 'Square44x44Logo.png' = 44; 'Square150x150Logo.png' = 150; 'StoreLogo.png' = 50 }
+foreach ($name in $assets.Keys) {
+    [System.IO.File]::WriteAllBytes((Join-Path $AssetsDir $name), (New-IconPng $assets[$name]))
+}
+"Created MSIX assets in $AssetsDir"
