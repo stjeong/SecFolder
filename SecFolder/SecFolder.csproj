@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SecFolder</RootNamespace>
+    <AssemblyName>SecFolder</AssemblyName>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <Version>1.0.6</Version>
+    <Product>보안 폴더</Product>
+    <Description>지정한 폴더의 파일을 DPAPI로 자동 암호화하는 트레이 프로그램</Description>
+    <Copyright>Copyright © 2026</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <!-- 단일 파일 배포: 런타임 포함(self-contained) exe 하나로 게시한다. -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>ko;en</SatelliteResourceLanguages>
+    <PublishDir>$(MSBuildProjectDirectory)\bin\$(Configuration)\publish\</PublishDir>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <!-- pdb 를 exe 안에 넣어 게시 폴더에 exe 하나만 남게 한다. -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <!--
+    Release 로 빌드하면 이어서 게시(단일 파일 생성)까지 한다. 결과: bin\Release\publish\SecFolder.exe
+    (단일 파일 묶음은 MSBuild 의 Publish 단계에서만 만들어지므로 빌드 뒤에 Publish 를 호출한다.)
+  -->
+  <Target Name="PublishSingleFileAfterBuild" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(_IsPublishing)' != 'true' and '$(NoBuild)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="NoBuild=true;Configuration=$(Configuration)" />
+    <Message Importance="high" Text="단일 파일 게시: $(PublishDir)$(AssemblyName).exe" />
+  </Target>
+
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico" LogicalName="SecFolder.app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
+  </ItemGroup>
+
+</Project>
